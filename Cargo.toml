@@ -1,8 +1,28 @@
-[package]
-name = "same"
+[workspace]
+members = ["crates/*", "xtask"]
+# `cargo build`, `cargo run` and `cargo test` without `--package` or
+# `--workspace` act on the `same` binary, as before the workspace: the Docker
+# build, the smoke test and `just test-all` rely on that.
+default-members = ["crates/same"]
+resolver = "3"
+
+[workspace.package]
+# The release version. The Prepare release workflow rewrites this line.
 version = "0.6.0"
 edition = "2024"
 license-file = "LICENSE"
+
+# ── Lints ────────────────────────────────────────────────────────────────────
+#
+# Every crate sets `[lints] workspace = true`. A sans-IO crate lists file,
+# environment, process, network, clock and terminal access in its own
+# `clippy.toml`; these make a use a hard error in every `cargo clippy`, not only
+# CI's. Crates without such a list are unaffected. `cargo xtask sans-io` checks
+# that they stay denied.
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+disallowed_types = "deny"
+disallowed_macros = "deny"
 
 [profile.release]
 opt-level = 3
@@ -10,52 +30,3 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
-
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
-[dependencies]
-reqwest = { version = "0.13.5", features = ["json"] }
-reqwest-middleware = { version = "0.5.2", features = ["json"] }
-reqwest-tracing = "0.7.1"
-keyring = "4.2.0"
-
-#Runtime framework
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "signal", "fs", "io-util"] }
-tokio-util = { version = "0.7.19", features = ["compat"] }
-
-# Logging
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["json", "env-filter"]}
-tracing-futures = "0.2.5"
-
-#CLI
-clap          = { version ="4.6.6", features = ["derive"] }
-
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.151", features = [] }
-serde_yml = "0.0.12"
-strum = "0.28.0"
-strum_macros = "0.28.0"
-
-# Error handling
-thiserror = { version = "2.0.20", features = [] }
-anyhow = "1"
-
-dirs = "7.0.0"
-tempfile = "3.27.0"
-apache-avro = "0.22.0"
-jsonschema = { version = "0.55", default-features = false }
-digest = "0.11"
-
-# command line
-dialoguer = { version = "0.12.0", features = ["password", "fuzzy-select"] }
-indicatif = "0.18.6"
-
-rand = "0.10.2"
-url = "2.5.8"
-
-multimap = "0.10.1"
-
-[dev-dependencies]
-testcontainers = "0.28"
