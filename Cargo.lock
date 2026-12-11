@@ -4458,6 +4458,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "xtask"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "yansi"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

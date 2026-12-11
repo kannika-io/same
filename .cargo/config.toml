@@ -1,0 +1,4 @@
+[alias]
+# `cargo xtask <check>`: the repository's checks, written in Rust. The Justfile
+# calls these; CI calls the Justfile.
+xtask = "run --quiet --package xtask --"

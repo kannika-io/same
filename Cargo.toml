@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "xtask"]
 # `cargo build`, `cargo run` and `cargo test` without `--package` or
 # `--workspace` act on the `same` binary, as before the workspace: the Docker
 # build, the smoke test and `just test-all` rely on that.
