@@ -9,6 +9,7 @@ mod crate_rules;
 #[cfg(test)]
 mod fixture;
 mod layout;
+mod sans_io;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -51,6 +52,11 @@ const CHECKS: &[Check] = &[
         name: "crate-rules",
         about: "The crate layout: each crate's kind and which crate may depend on which",
         run: Run::Problems(crate_rules::check),
+    },
+    Check {
+        name: "sans-io",
+        about: "The sans-IO crates hold logic only: their dependencies, clippy.toml and lib.rs",
+        run: Run::Problems(sans_io::check),
     },
 ];
 

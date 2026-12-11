@@ -66,6 +66,34 @@ pub fn metadata(root: &Path) -> Result<Metadata> {
     serde_json::from_slice(&output).context("parsing cargo metadata")
 }
 
+/// The names of the packages in `package`'s graph of normal and build
+/// dependencies on any target, with features resolved for `package` alone.
+pub fn dependency_graph(root: &Path, package: &str) -> Result<Vec<String>> {
+    let output = output(
+        root,
+        &[
+            "tree",
+            "--locked",
+            "--package",
+            package,
+            "--edges",
+            "normal,build",
+            "--target",
+            "all",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+        ],
+    )?;
+    let text = String::from_utf8(output).context("reading cargo tree output")?;
+    Ok(text
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .map(str::to_owned)
+        .collect())
+}
+
 /// The parts of `cargo metadata --format-version 1` the checks read.
 #[derive(Debug, Deserialize)]
 pub struct Metadata {
@@ -80,6 +108,7 @@ pub struct Package {
     pub id: String,
     pub manifest_path: PathBuf,
     pub dependencies: Vec<Dependency>,
+    pub targets: Vec<Target>,
 }
 
 /// A dependency as the package's manifest declares it.
@@ -88,6 +117,8 @@ pub struct Dependency {
     pub name: String,
     /// `None` for a normal dependency.
     pub kind: Option<DependencyKind>,
+    pub uses_default_features: bool,
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -95,6 +126,26 @@ pub struct Dependency {
 pub enum DependencyKind {
     Dev,
     Build,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Target {
+    pub kind: Vec<TargetKind>,
+    pub src_path: PathBuf,
+}
+
+/// What a target builds. The library kinds all count as [`TargetKind::Lib`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TargetKind {
+    #[serde(alias = "rlib", alias = "dylib", alias = "cdylib", alias = "staticlib")]
+    Lib,
+    ProcMacro,
+    Bin,
+    Example,
+    Test,
+    Bench,
+    CustomBuild,
 }
 
 impl Metadata {
@@ -120,6 +171,13 @@ impl Metadata {
             .map(|component| component.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/")
+    }
+}
+
+impl Package {
+    /// The directory holding the package's Cargo.toml.
+    pub fn directory(&self) -> &Path {
+        self.manifest_path.parent().unwrap_or(&self.manifest_path)
     }
 }
 

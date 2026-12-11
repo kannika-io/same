@@ -9,7 +9,7 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-use crate::cargo::{Dependency, DependencyKind, Metadata, Package};
+use crate::cargo::{Dependency, DependencyKind, Metadata, Package, Target, TargetKind};
 
 const FIXTURE_ROOT: &str = "/fixture";
 
@@ -63,21 +63,30 @@ impl Fixture {
             id,
             manifest_path: directory.join("Cargo.toml"),
             dependencies: Vec::new(),
+            targets: vec![Target {
+                kind: vec![TargetKind::Lib],
+                src_path: directory.join("src").join("lib.rs"),
+            }],
         });
         self
     }
 
     /// Adds a normal dependency with default features.
     pub fn depends(self, from: &str, on: &str) -> Self {
-        self.declare(from, on, None)
+        self.declare(from, on, None, true, &[])
     }
 
     pub fn dev_depends(self, from: &str, on: &str) -> Self {
-        self.declare(from, on, Some(DependencyKind::Dev))
+        self.declare(from, on, Some(DependencyKind::Dev), true, &[])
     }
 
     pub fn build_depends(self, from: &str, on: &str) -> Self {
-        self.declare(from, on, Some(DependencyKind::Build))
+        self.declare(from, on, Some(DependencyKind::Build), true, &[])
+    }
+
+    /// Adds a normal dependency with `default-features = false` and `features`.
+    pub fn depends_with_only_features(self, from: &str, on: &str, features: &[&str]) -> Self {
+        self.declare(from, on, None, false, features)
     }
 
     /// Removes every dependency of `from` on `on`.
@@ -88,10 +97,19 @@ impl Fixture {
         self
     }
 
-    fn declare(mut self, from: &str, on: &str, kind: Option<DependencyKind>) -> Self {
+    fn declare(
+        mut self,
+        from: &str,
+        on: &str,
+        kind: Option<DependencyKind>,
+        uses_default_features: bool,
+        features: &[&str],
+    ) -> Self {
         self.package_mut(from).dependencies.push(Dependency {
             name: on.to_owned(),
             kind,
+            uses_default_features,
+            features: features.iter().map(|&feature| feature.to_owned()).collect(),
         });
         self
     }
@@ -122,6 +140,8 @@ struct DiskPackage {
     features: Vec<(String, String)>,
     /// Source files by path relative to the package directory.
     sources: Vec<(PathBuf, String)>,
+    /// The library is a proc-macro.
+    proc_macro: bool,
 }
 
 struct DiskDependency {
@@ -148,12 +168,80 @@ impl DiskWorkspace {
         self.add_package(name, true)
     }
 
+    /// Adds a package outside the workspace.
+    pub fn external(&mut self, name: &str) -> &mut Self {
+        self.add_package(name, false)
+    }
+
     pub fn depends(&mut self, from: &str, on: &str) -> &mut Self {
         self.declare(from, on, "dependencies", false, &[])
     }
 
     pub fn dev_depends(&mut self, from: &str, on: &str) -> &mut Self {
         self.declare(from, on, "dev-dependencies", false, &[])
+    }
+
+    /// Adds a normal dependency that turns on `features`.
+    pub fn depends_with_features(&mut self, from: &str, on: &str, features: &[&str]) -> &mut Self {
+        self.declare(from, on, "dependencies", false, features)
+    }
+
+    /// Gives `package` the feature `feature`, which turns on an optional
+    /// dependency on `on`.
+    pub fn optional_dependency(&mut self, package: &str, feature: &str, on: &str) -> &mut Self {
+        self.declare(package, on, "dependencies", true, &[]);
+        self.package_mut(package)
+            .features
+            .push((feature.to_owned(), on.to_owned()));
+        self
+    }
+
+    /// Replaces the library's `src/lib.rs`.
+    pub fn library(&mut self, package: &str, source: &str) -> &mut Self {
+        self.source(package, "src/lib.rs", source)
+    }
+
+    /// Removes the library, leaving a binary in its place.
+    pub fn without_library(&mut self, package: &str) -> &mut Self {
+        let sources = &mut self.package_mut(package).sources;
+        sources.retain(|(path, _)| path != Path::new("src/lib.rs"));
+        sources.push(("src/main.rs".into(), "fn main() {}\n".to_owned()));
+        self
+    }
+
+    /// Makes the library a proc-macro.
+    pub fn proc_macro(&mut self, package: &str) -> &mut Self {
+        self.package_mut(package).proc_macro = true;
+        self
+    }
+
+    /// Adds `src/bin/<name>.rs`.
+    pub fn binary(&mut self, package: &str, name: &str, source: &str) -> &mut Self {
+        self.source(package, &format!("src/bin/{name}.rs"), source)
+    }
+
+    /// Adds `examples/<name>.rs`.
+    pub fn example(&mut self, package: &str, name: &str, source: &str) -> &mut Self {
+        self.source(package, &format!("examples/{name}.rs"), source)
+    }
+
+    /// Adds `tests/<name>.rs`.
+    pub fn integration_test(&mut self, package: &str, name: &str, source: &str) -> &mut Self {
+        self.source(package, &format!("tests/{name}.rs"), source)
+    }
+
+    /// Adds `benches/<name>.rs`.
+    pub fn bench(&mut self, package: &str, name: &str, source: &str) -> &mut Self {
+        self.source(package, &format!("benches/{name}.rs"), source)
+    }
+
+    pub fn build_script(&mut self, package: &str, source: &str) -> &mut Self {
+        self.source(package, "build.rs", source)
+    }
+
+    /// Writes `clippy.toml` next to the package's Cargo.toml.
+    pub fn clippy_toml(&mut self, package: &str, contents: &str) -> &mut Self {
+        self.source(package, "clippy.toml", contents)
     }
 
     /// Writes the workspace manifest, every package and Cargo.lock, so the
@@ -202,6 +290,7 @@ impl DiskWorkspace {
             dependencies: Vec::new(),
             features: Vec::new(),
             sources: vec![("src/lib.rs".into(), String::new())],
+            proc_macro: false,
         });
         self
     }
@@ -223,6 +312,13 @@ impl DiskWorkspace {
         self
     }
 
+    fn source(&mut self, package: &str, path: &str, source: &str) -> &mut Self {
+        let sources = &mut self.package_mut(package).sources;
+        sources.retain(|(existing, _)| existing != Path::new(path));
+        sources.push((path.into(), source.to_owned()));
+        self
+    }
+
     fn package_mut(&mut self, name: &str) -> &mut DiskPackage {
         self.packages
             .iter_mut()
@@ -241,6 +337,9 @@ impl DiskWorkspace {
              publish = false\n",
             package.name
         );
+        if package.proc_macro {
+            manifest.push_str("\n[lib]\nproc-macro = true\n");
+        }
         for section in ["dependencies", "dev-dependencies"] {
             writeln!(manifest, "\n[{section}]").unwrap();
             for dependency in package
