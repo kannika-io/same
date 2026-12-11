@@ -5,6 +5,7 @@
 //! is a module and one entry in [`CHECKS`].
 
 mod cargo;
+mod ci_parity;
 mod crate_rules;
 #[cfg(test)]
 mod fixture;
@@ -57,6 +58,11 @@ const CHECKS: &[Check] = &[
         name: "sans-io",
         about: "The sans-IO crates hold logic only: their dependencies, clippy.toml and lib.rs",
         run: Run::Problems(sans_io::check),
+    },
+    Check {
+        name: "ci-job-parity",
+        about: "Every `just ci` recipe has a CI job, and `ci-success` needs every job",
+        run: Run::Problems(ci_parity::check),
     },
 ];
 
